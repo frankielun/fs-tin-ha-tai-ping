@@ -15,6 +15,13 @@
 - `rpsResolved` starts the ephemeral two-hand animation and delayed winner banner. Draws return to RPS input after the animation; a player win leaves the engine in its action phase with the ticket-06 placeholder caption.
 - `src/scene/RpsHands.tsx` maps revealed choices to low-poly palm, fist, and prong meshes. Movement, pulse, and dissolve use `useFrame` plus mutable Three refs/materials only; durable pieces still reconcile solely from snapshots.
 
+## 射靶 fire sequence
+
+- A winner with a surviving weapon and at least one engine-provided legal target gets the **開火** button (`testID`: `action-fire`). `src/fire/FireController.tsx` then presents surviving weapon choices, exact `legalTargetIds` target choices, and the sweeping-crosshair aim screen (`aim-fire`).
+- `src/fire/tuning/` is the versioned aim-feel data source (`fire-tuning-v1`): weapon + normalized target distance select crosshair speed and bullseye/center radii. Cannons are easier at close range; warplanes steady down for long-range shots.
+- On the fire tap, the controller maps crosshair position only to `miss`, `hit`, or `centerHit`; `BattlefieldApp` submits `resolveFire` through `MatchCoordinator`. Damage, cascade, and legality remain engine-only. The shot-result overlay has `testID`: `shot-result`, then input returns to RPS.
+- `src/scene/FireEffects.tsx` consumes one-shot events from `FireEventQueue`. Both player and AI shots use the same four pooled projectiles; destruction emits into one 192-slot instanced debris pool and a short decaying camera shake. Animation and development FPS sampling use `useFrame` and mutable refs, never per-frame React state.
+
 ## Debug replay
 
 - QA can render `BattlefieldApp debug` to launch the deterministic fully built battlefield and a **下一個快照：開火** button (`accessibilityLabel`: `播放下一個引擎快照`). Normal development and production launches use the real match loop.

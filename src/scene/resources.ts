@@ -30,6 +30,8 @@ export function createBattlefieldResources() {
       flag3: material(t.color.flag3),
       metal: material(t.color.metal),
       plane: material(t.color.plane),
+      projectile: new THREE.MeshBasicMaterial({ color: t.color.projectile }),
+      debris: material(t.color.debris),
       glyph: new THREE.MeshBasicMaterial({ color: t.color.text }),
       shield: new THREE.MeshBasicMaterial({
         color: t.color.shield,

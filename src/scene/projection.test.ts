@@ -44,6 +44,7 @@ describe("battlefield projection", () => {
       if (piece.kind === "warplane") count += triangles(geometry.cylinder) + 2 * box;
     }
 
+    count += 4 * triangles(geometry.sphere); // pooled projectiles; instanced debris is budget-excluded
     expect(count).toBeLessThan(5000);
     expect(count).toBeGreaterThan(0);
     for (const value of Object.values(geometry)) value.dispose();

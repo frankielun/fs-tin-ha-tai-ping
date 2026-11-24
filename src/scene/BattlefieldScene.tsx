@@ -6,10 +6,13 @@ import { FortressBase, FortressPieces, ShieldLayers } from "./pieces";
 import { projectBattlefield } from "./projection";
 import { useBattlefieldResources } from "./resources";
 import { RpsHands, type RpsResolvedEvent } from "./RpsHands";
+import { FireEffects } from "./FireEffects";
+import type { FireEventQueue } from "./FireEventQueue";
 
-function Battlefield({ snapshot, rpsEvent }: {
+function Battlefield({ snapshot, rpsEvent, fireQueue }: {
   snapshot: PublicGameSnapshot;
   rpsEvent: RpsResolvedEvent | null;
+  fireQueue: FireEventQueue;
 }) {
   const resources = useBattlefieldResources();
   const projection = useMemo(() => projectBattlefield(snapshot), [snapshot]);
@@ -42,20 +45,22 @@ function Battlefield({ snapshot, rpsEvent }: {
       <ShieldLayers playerId="player1" count={projection.players.player1.shields} resources={resources} />
       <ShieldLayers playerId="player2" count={projection.players.player2.shields} resources={resources} />
       <RpsHands event={rpsEvent} resources={resources} />
+      <FireEffects queue={fireQueue} resources={resources} />
     </>
   );
 }
 
-export function BattlefieldScene({ snapshot, rpsEvent = null }: {
+export function BattlefieldScene({ snapshot, rpsEvent = null, fireQueue }: {
   snapshot: PublicGameSnapshot;
   rpsEvent?: RpsResolvedEvent | null;
+  fireQueue: FireEventQueue;
 }) {
   return (
     <Canvas
       camera={{ position: [0, 12.8, 16.8], fov: 43, near: 0.1, far: 60 }}
       frameloop="always"
     >
-      <Battlefield snapshot={snapshot} rpsEvent={rpsEvent} />
+      <Battlefield snapshot={snapshot} rpsEvent={rpsEvent} fireQueue={fireQueue} />
     </Canvas>
   );
 }

@@ -3,9 +3,10 @@ import type { Action, PublicGameSnapshot } from "../engine/index";
 import { projectActionMenu } from "./action-menu";
 import { t } from "./tokens";
 
-export function ActionMenu({ snapshot, onChoose }: {
+export function ActionMenu({ snapshot, onChoose, onFire }: {
   snapshot: PublicGameSnapshot;
   onChoose: (action: Action) => void;
+  onFire: () => void;
 }) {
   const menu = projectActionMenu(snapshot);
 
@@ -27,14 +28,15 @@ export function ActionMenu({ snapshot, onChoose }: {
         ))}
         {menu.showFireHint ? (
           <Pressable
-            testID="fire-hint"
+            testID={menu.canFire ? "action-fire" : "fire-hint"}
             accessibilityRole="button"
-            accessibilityLabel="開火功能即將登場"
-            accessibilityState={{ disabled: true }}
-            disabled
-            style={[styles.button, styles.buttonDisabled]}
+            accessibilityLabel={menu.canFire ? "開火" : "暫無合法開火目標"}
+            accessibilityState={{ disabled: !menu.canFire }}
+            disabled={!menu.canFire}
+            onPress={onFire}
+            style={({ pressed }) => [styles.button, !menu.canFire && styles.buttonDisabled, pressed && styles.buttonPressed]}
           >
-            <Text style={styles.buttonText}>開火功能即將登場</Text>
+            <Text style={styles.buttonText}>{menu.canFire ? "開火" : "暫無合法開火目標"}</Text>
           </Pressable>
         ) : null}
       </View>

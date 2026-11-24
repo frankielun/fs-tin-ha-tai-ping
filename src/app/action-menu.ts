@@ -8,6 +8,7 @@ export interface ActionMenuItem {
 export interface ActionMenuModel {
   readonly items: readonly ActionMenuItem[];
   readonly showFireHint: boolean;
+  readonly canFire: boolean;
 }
 
 const NEXT_CHARACTERS = ["天", "下", "太", "平"] as const;
@@ -33,13 +34,15 @@ function actionLabel(snapshot: PublicGameSnapshot, action: Action): string {
 /** Presentation only: legal actions come directly from the engine snapshot. */
 export function projectActionMenu(snapshot: PublicGameSnapshot): ActionMenuModel {
   const turnPlayer = snapshot.turnPlayer;
+  const showFireHint =
+    turnPlayer !== null &&
+    snapshot.players[turnPlayer].weapons.some((piece) => !piece.destroyed);
   return {
     items: snapshot.availableActions.map((action) => ({
       action,
       label: actionLabel(snapshot, action),
     })),
-    showFireHint:
-      turnPlayer !== null &&
-      snapshot.players[turnPlayer].weapons.some((piece) => !piece.destroyed),
+    showFireHint,
+    canFire: showFireHint && snapshot.legalTargetIds.length > 0,
   };
 }

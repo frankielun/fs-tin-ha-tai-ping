@@ -1,7 +1,7 @@
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import type { Action, RpsChoice } from "../engine/index";
+import type { Action, HitQuality, RpsChoice } from "../engine/index";
 import { BattlefieldScene } from "../scene/BattlefieldScene";
 import { ActionMenu } from "./ActionMenu";
 import { RPS_LABELS } from "../scene/rps";
@@ -10,6 +10,8 @@ import { MatchCoordinator } from "./MatchCoordinator";
 import { createDemoCoordinator, createReplayCommands, DEMO_COMMAND_COUNT } from "./replay";
 import { t } from "./tokens";
 import { VsAiMatchController } from "./VsAiMatchController";
+import { FireController } from "../fire/FireController";
+import { FireEventQueue } from "../scene/FireEventQueue";
 
 const RPS_BUTTONS: readonly RpsChoice[] = ["paper", "scissors", "rock"];
 
@@ -42,13 +44,24 @@ export function BattlefieldApp({ debug = false }: { debug?: boolean }) {
   const [outcomeReady, setOutcomeReady] = useState(false);
   const [rpsError, setRpsError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [fireOpen, setFireOpen] = useState(false);
+  const [shotResolving, setShotResolving] = useState(false);
+  const [shotQuality, setShotQuality] = useState<HitQuality | null>(null);
+  const fireQueue = useRef(new FireEventQueue()).current;
 
   useEffect(() => coordinator.subscribeToEvents((event) => {
+    fireQueue.push(event);
     if (event.type === "rpsResolved") {
       setOutcomeReady(false);
       setRpsEvent(event);
     }
-  }), [coordinator]);
+  }), [coordinator, fireQueue]);
+
+  useEffect(() => {
+    if (!shotResolving) return;
+    const timer = setTimeout(() => setShotResolving(false), 1700);
+    return () => clearTimeout(timer);
+  }, [shotResolving]);
 
   useEffect(() => {
     if (rpsEvent === null) return;
@@ -83,9 +96,22 @@ export function BattlefieldApp({ debug = false }: { debug?: boolean }) {
     setActionError(coordinator.getLastError() === null ? null : "行動未能完成，請再試一次。");
   };
 
-  const canChooseRps = !debug && rpsEvent === null && snapshot.status === "rps";
+  const resolveFire = (weaponId: string, targetId: string, quality: HitQuality) => {
+    coordinator.dispatch({ type: "resolveFire", weaponId, targetId, quality });
+    if (coordinator.getLastError() === null) {
+      setActionError(null);
+      setShotQuality(quality);
+      setShotResolving(true);
+    } else {
+      setActionError("開火未能完成，請再試一次。");
+    }
+    setFireOpen(false);
+  };
+
+  const canChooseRps = !debug && !shotResolving && rpsEvent === null && snapshot.status === "rps";
   const showActionMenu =
     !debug &&
+    !shotResolving &&
     rpsEvent === null &&
     (snapshot.status === "action" || snapshot.status === "fire") &&
     snapshot.turnPlayer === "player1";
@@ -98,7 +124,7 @@ export function BattlefieldApp({ debug = false }: { debug?: boolean }) {
         <Text style={styles.subtitle}>第 {snapshot.round} 回合 · 紅方在下，藍方在上</Text>
       </View>
       <View style={styles.battlefield}>
-        <BattlefieldScene snapshot={snapshot} rpsEvent={rpsEvent} />
+        <BattlefieldScene snapshot={snapshot} rpsEvent={rpsEvent} fireQueue={fireQueue} />
       </View>
       <View style={styles.footer}>
         {debug ? (
@@ -118,9 +144,15 @@ export function BattlefieldApp({ debug = false }: { debug?: boolean }) {
             <Text style={styles.caption}>除錯重演 {Math.min(replayIndex + 1, replayCommands.length)} / {replayCommands.length}</Text>
             {replayError === null ? null : <Text style={styles.error}>{replayError}</Text>}
           </>
+        ) : fireOpen ? (
+          <FireController snapshot={snapshot} onResolve={resolveFire} onCancel={() => setFireOpen(false)} />
+        ) : shotResolving ? (
+          <Text accessibilityLiveRegion="polite" testID="shot-result" style={styles.outcome}>
+            {shotQuality === "centerHit" ? "正中靶心！" : shotQuality === "hit" ? "命中目標！" : "射失咗！"}
+          </Text>
         ) : showActionMenu ? (
           <>
-            <ActionMenu snapshot={snapshot} onChoose={chooseAction} />
+            <ActionMenu snapshot={snapshot} onChoose={chooseAction} onFire={() => setFireOpen(true)} />
             {actionError === null ? null : <Text style={styles.error}>{actionError}</Text>}
           </>
         ) : (
