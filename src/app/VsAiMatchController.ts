@@ -1,10 +1,12 @@
 import { AiPolicy } from "../ai/policy";
 import { createSeededRandom } from "../engine/index";
-import type { PublicGameSnapshot, RandomSource, RpsChoice } from "../engine/index";
+import type { Difficulty, PublicGameSnapshot, RandomSource, RpsChoice } from "../engine/index";
 import { MatchCoordinator } from "./MatchCoordinator";
 
 export interface VsAiMatchOptions {
   readonly seed: number;
+  /** Start-screen selection; defaults to easy. */
+  readonly difficulty?: Difficulty | undefined;
   readonly random?: RandomSource;
   readonly coordinator?: MatchCoordinator;
 }
@@ -12,19 +14,21 @@ export interface VsAiMatchOptions {
 /** Routes human input and AI decisions through the sole engine dispatcher. */
 export class VsAiMatchController {
   public readonly coordinator: MatchCoordinator;
+  public readonly difficulty: Difficulty;
   private readonly ai: AiPolicy;
 
   public constructor(options: VsAiMatchOptions) {
     this.coordinator = options.coordinator ?? new MatchCoordinator();
+    this.difficulty = options.difficulty ?? "easy";
     this.ai = new AiPolicy({
-      difficulty: "easy",
+      difficulty: this.difficulty,
       playerId: "player2",
       random: options.random ?? createSeededRandom(options.seed),
     });
     this.coordinator.dispatch({
       type: "startMatch",
       mode: "vsAi",
-      difficulty: "easy",
+      difficulty: this.difficulty,
       seed: options.seed,
     });
   }

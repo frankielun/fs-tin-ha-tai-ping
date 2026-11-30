@@ -1,13 +1,21 @@
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import type { Action, HitQuality, RpsChoice } from "../engine/index";
+import type { Action, Difficulty, HitQuality, MatchMode, RpsChoice } from "../engine/index";
 import { BattlefieldScene } from "../scene/BattlefieldScene";
 import { ActionMenu } from "./ActionMenu";
 import { RPS_LABELS } from "../scene/rps";
 import type { RpsResolvedEvent } from "../scene/RpsHands";
+import { BlindRpsSelect } from "./BlindRpsSelect";
+import { createBlindSlots } from "./blind-select";
+import { HandoffPrompt, playerName } from "./HandoffPrompt";
 import { MatchCoordinator } from "./MatchCoordinator";
+import { MatchEndOverlay } from "./MatchEndOverlay";
+import { playSfx } from "./sfx";
+import { sfxCueForEngineEvent } from "./sfx-cues";
+import { PassAndPlayMatchController } from "./PassAndPlayMatchController";
 import { createDemoCoordinator, createReplayCommands, DEMO_COMMAND_COUNT } from "./replay";
+import { matchSettingsLabel } from "./match-settings";
 import { t } from "./tokens";
 import { VsAiMatchController } from "./VsAiMatchController";
 import { FireController } from "../fire/FireController";
@@ -15,9 +23,12 @@ import { FireEventQueue } from "../scene/FireEventQueue";
 
 const RPS_BUTTONS: readonly RpsChoice[] = ["paper", "scissors", "rock"];
 
-function createMatch(debug: boolean): MatchCoordinator | VsAiMatchController {
+type AppMatch = MatchCoordinator | VsAiMatchController | PassAndPlayMatchController;
+
+function createMatch(mode: MatchMode, difficulty: Difficulty | undefined, debug: boolean): AppMatch {
   if (debug) return createDemoCoordinator();
-  return new VsAiMatchController({ seed: Date.now() });
+  if (mode === "passAndPlay") return new PassAndPlayMatchController({ seed: Date.now() });
+  return new VsAiMatchController({ seed: Date.now(), difficulty });
 }
 
 function outcomeText(event: RpsResolvedEvent): string {
@@ -31,11 +42,23 @@ function outcomeText(event: RpsResolvedEvent): string {
   }
 }
 
-export function BattlefieldApp({ debug = false }: { debug?: boolean }) {
-  const matchRef = useRef<MatchCoordinator | VsAiMatchController | null>(null);
-  if (matchRef.current === null) matchRef.current = createMatch(debug);
+export function BattlefieldApp({ mode = "vsAi", difficulty, debug = false, onRematch, onMenu }: {
+  mode?: MatchMode | undefined;
+  difficulty?: Difficulty | undefined;
+  debug?: boolean | undefined;
+  onRematch?: (() => void) | undefined;
+  onMenu?: (() => void) | undefined;
+}) {
+  const matchRef = useRef<AppMatch | null>(null);
+  if (matchRef.current === null) matchRef.current = createMatch(mode, difficulty, debug);
   const match = matchRef.current;
-  const coordinator = match instanceof VsAiMatchController ? match.coordinator : match;
+  const coordinator = match instanceof VsAiMatchController
+    ? match.coordinator
+    : match instanceof PassAndPlayMatchController
+      ? match.coordinator
+      : match;
+  const isPassAndPlay = !debug && mode === "passAndPlay";
+  const passAndPlayMatch = match instanceof PassAndPlayMatchController ? match : null;
   const snapshot = useSyncExternalStore(coordinator.subscribeToSnapshot, coordinator.getSnapshot);
   const replayCommands = useRef(createReplayCommands()).current;
   const [replayIndex, setReplayIndex] = useState(DEMO_COMMAND_COUNT);
@@ -47,13 +70,18 @@ export function BattlefieldApp({ debug = false }: { debug?: boolean }) {
   const [fireOpen, setFireOpen] = useState(false);
   const [shotResolving, setShotResolving] = useState(false);
   const [shotQuality, setShotQuality] = useState<HitQuality | null>(null);
+  const [blindOpen, setBlindOpen] = useState(false);
+  const [blindSlots, setBlindSlots] = useState(() => createBlindSlots(Math.random));
   const fireQueue = useRef(new FireEventQueue()).current;
 
   useEffect(() => coordinator.subscribeToEvents((event) => {
     fireQueue.push(event);
+    const cue = sfxCueForEngineEvent(event, coordinator.getSnapshot().mode);
+    if (cue !== null) playSfx(cue);
     if (event.type === "rpsResolved") {
       setOutcomeReady(false);
       setRpsEvent(event);
+      setBlindOpen(false);
     }
   }), [coordinator, fireQueue]);
 
@@ -91,6 +119,21 @@ export function BattlefieldApp({ debug = false }: { debug?: boolean }) {
     setRpsError(coordinator.getLastError() === null ? null : "呢鋪未能出招，請再試一次。");
   };
 
+  const nextThrower = passAndPlayMatch?.nextThrowPlayer() ?? null;
+
+  const openBlindSelect = () => {
+    // A fresh per-hand-off mapping: watching a tap position reveals nothing.
+    setBlindSlots(createBlindSlots(Math.random));
+    setBlindOpen(true);
+  };
+
+  const submitBlindRps = (choice: RpsChoice) => {
+    if (passAndPlayMatch === null || nextThrower === null) return;
+    passAndPlayMatch.submitRps(nextThrower, choice);
+    setBlindOpen(false);
+    setRpsError(coordinator.getLastError() === null ? null : "呢鋪未能出招，請再試一次。");
+  };
+
   const chooseAction = (action: Action) => {
     coordinator.dispatch({ type: "chooseAction", action });
     setActionError(coordinator.getLastError() === null ? null : "行動未能完成，請再試一次。");
@@ -109,19 +152,31 @@ export function BattlefieldApp({ debug = false }: { debug?: boolean }) {
   };
 
   const canChooseRps = !debug && !shotResolving && rpsEvent === null && snapshot.status === "rps";
-  const showActionMenu =
-    !debug &&
-    !shotResolving &&
-    rpsEvent === null &&
+  const actionPhaseForHuman =
+    !shotResolving && rpsEvent === null &&
     (snapshot.status === "action" || snapshot.status === "fire") &&
-    snapshot.turnPlayer === "player1";
+    snapshot.turnPlayer !== null;
+  const showActionMenu =
+    !debug && actionPhaseForHuman &&
+    (isPassAndPlay || snapshot.turnPlayer === "player1");
+  const turnName = snapshot.turnPlayer === null ? null : playerName(snapshot.turnPlayer);
+  const actionHeading = isPassAndPlay && turnName !== null ? `${turnName}勝出！請揀行動` : undefined;
+  const overText = snapshot.winner === null
+    ? "對局完結"
+    : `${playerName(snapshot.winner)}勝出，對局完結！`;
+  const settingsLabel = matchSettingsLabel({ mode, difficulty: difficulty ?? null });
+  const subtitle = snapshot.status === "over"
+    ? "對局完結"
+    : isPassAndPlay && turnName !== null
+      ? `第 ${snapshot.round} 回合 · 兩人同機 · 輪到${turnName}`
+      : `第 ${snapshot.round} 回合 · ${settingsLabel} · 紅方在下，藍方在上`;
 
   return (
     <View style={styles.root}>
       <StatusBar style="light" />
       <View style={styles.header}>
         <Text style={styles.title}>天下太平</Text>
-        <Text style={styles.subtitle}>第 {snapshot.round} 回合 · 紅方在下，藍方在上</Text>
+        <Text style={styles.subtitle}>{subtitle}</Text>
       </View>
       <View style={styles.battlefield}>
         <BattlefieldScene snapshot={snapshot} rpsEvent={rpsEvent} fireQueue={fireQueue} />
@@ -145,15 +200,49 @@ export function BattlefieldApp({ debug = false }: { debug?: boolean }) {
             {replayError === null ? null : <Text style={styles.error}>{replayError}</Text>}
           </>
         ) : fireOpen ? (
-          <FireController snapshot={snapshot} onResolve={resolveFire} onCancel={() => setFireOpen(false)} />
+          <>
+            {isPassAndPlay && turnName !== null ? (
+              <Text accessibilityLiveRegion="polite" style={styles.turnTag}>{turnName}開火</Text>
+            ) : null}
+            <FireController snapshot={snapshot} onResolve={resolveFire} onCancel={() => setFireOpen(false)} />
+          </>
         ) : shotResolving ? (
           <Text accessibilityLiveRegion="polite" testID="shot-result" style={styles.outcome}>
             {shotQuality === "centerHit" ? "正中靶心！" : shotQuality === "hit" ? "命中目標！" : "射失咗！"}
           </Text>
         ) : showActionMenu ? (
           <>
-            <ActionMenu snapshot={snapshot} onChoose={chooseAction} onFire={() => setFireOpen(true)} />
+            <ActionMenu
+              snapshot={snapshot}
+              heading={actionHeading}
+              onChoose={chooseAction}
+              onFire={() => setFireOpen(true)}
+            />
             {actionError === null ? null : <Text style={styles.error}>{actionError}</Text>}
+          </>
+        ) : isPassAndPlay ? (
+          <>
+            {rpsEvent !== null || snapshot.status === "over" ? (
+              <Text
+                accessibilityLiveRegion="polite"
+                style={[styles.caption, rpsEvent !== null && outcomeReady && styles.outcome]}
+              >
+                {rpsEvent !== null
+                  ? outcomeReady ? outcomeText(rpsEvent) : "雙方出手！"
+                  : overText}
+              </Text>
+            ) : nextThrower !== null ? (
+              blindOpen ? (
+                <BlindRpsSelect
+                  throwPlayer={nextThrower}
+                  slots={blindSlots}
+                  onSubmit={submitBlindRps}
+                />
+              ) : (
+                <HandoffPrompt throwPlayer={nextThrower} onBegin={openBlindSelect} />
+              )
+            ) : null}
+            {rpsError === null ? null : <Text style={styles.error}>{rpsError}</Text>}
           </>
         ) : (
           <>
@@ -164,7 +253,7 @@ export function BattlefieldApp({ debug = false }: { debug?: boolean }) {
               {rpsEvent !== null
                 ? outcomeReady ? outcomeText(rpsEvent) : "雙方出手！"
                 : snapshot.status === "over"
-                  ? "對局完結"
+                  ? overText
                   : "揀一招，贏咗就可以行動"}
             </Text>
             <View style={styles.rpsButtons}>
@@ -191,6 +280,9 @@ export function BattlefieldApp({ debug = false }: { debug?: boolean }) {
           </>
         )}
       </View>
+      {!debug && snapshot.status === "over" ? (
+        <MatchEndOverlay snapshot={snapshot} onRematch={onRematch} onMenu={onMenu} />
+      ) : null}
     </View>
   );
 }
@@ -223,6 +315,7 @@ const styles = StyleSheet.create({
   },
   caption: { color: t.color.muted, fontSize: t.font.body, marginBottom: t.space.s3, textAlign: "center" },
   outcome: { color: t.color.accent, fontSize: t.font.outcome, fontWeight: "800" },
+  turnTag: { color: t.color.muted, fontSize: t.font.body, marginBottom: t.space.s2, textAlign: "center" },
   button: {
     minWidth: 220,
     alignItems: "center",

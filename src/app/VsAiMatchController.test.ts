@@ -24,6 +24,14 @@ describe("VsAiMatchController", () => {
     });
   });
 
+  it("persists the start-screen standard difficulty into the engine snapshot", () => {
+    const coordinator = new MatchCoordinator();
+    const match = new VsAiMatchController({ coordinator, seed: 17, random: () => 0, difficulty: "standard" });
+
+    expect(match.difficulty).toBe("standard");
+    expect(coordinator.getSnapshot()).toMatchObject({ mode: "vsAi", difficulty: "standard" });
+  });
+
   it("keeps the action phase with the player when the player wins", () => {
     const { coordinator, events, match } = createMatch(() => 0);
 
