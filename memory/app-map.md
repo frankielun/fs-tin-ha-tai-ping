@@ -1,6 +1,25 @@
 # App map
 
-## Battlefield (`App.tsx`)
+## Match flow (`App.tsx` router, ticket 09)
+
+- `App.tsx` routes `start → rules | match`. The start screen's mode + AI
+  difficulty selection (`src/app/match-settings.ts`) persists into the
+  match header (`對電腦·簡單/標準` or `兩人同機`) and into rematches.
+- Start screen (`src/app/StartScreen.tsx`, testIDs `mode-vsai`,
+  `mode-passandplay`, `difficulty-easy/standard`, `start-match`,
+  `open-rules`); rules recap (`src/app/RulesScreen.tsx`) covers build
+  order, fire minigame, and win condition on one screen in 繁體中文.
+- When the engine snapshot reports `matchOver`, `MatchEndOverlay`
+  (`src/app/match-result.ts` projects the title) renders immediately over
+  everything: it absorbs all input, then offers one-tap 再嚟一鋪 (remounts
+  `BattlefieldApp` with the same settings → fresh engine instance per
+  ADR 0001) or 主選單. The engine itself rejects every command after
+  `matchOver`.
+- `src/app/VsAiMatchController.ts` takes the start-screen `difficulty`
+  (default easy) and passes it to both the engine `startMatch` and the
+  `AiPolicy`; pass-and-play uses `PassAndPlayMatchController`.
+
+## Battlefield (`BattlefieldApp.tsx`)
 
 - Portrait-only native Expo shell; player-visible copy is Traditional Chinese.
 - `src/app/MatchCoordinator.ts` exclusively dispatches engine commands and exposes durable `snapshot` subscriptions plus one-shot event subscriptions.
@@ -10,7 +29,10 @@
 
 ## Interactive vs-AI rounds
 
-- Normal launches start an Easy vs-AI match. `src/app/VsAiMatchController.ts` sends player 包/剪/揼 input and seeded AI decisions through `MatchCoordinator`; after an AI win it immediately submits the AI build/fire command.
+- The start screen launches either an easy or standard vs-AI match.
+  `src/app/VsAiMatchController.ts` sends player 包/剪/揼 input and seeded AI
+  decisions through `MatchCoordinator`; after an AI win it immediately
+  submits the AI build/fire command.
 - The three input buttons use test IDs `rps-paper`, `rps-scissors`, and `rps-rock`, with accessibility labels `出包`, `出剪`, and `出揼`.
 - `rpsResolved` starts the ephemeral two-hand animation and delayed winner banner. Draws return to RPS input after the animation; a player win leaves the engine in its action phase with the ticket-06 placeholder caption.
 - `src/scene/RpsHands.tsx` maps revealed choices to low-poly palm, fist, and prong meshes. Movement, pulse, and dissolve use `useFrame` plus mutable Three refs/materials only; durable pieces still reconcile solely from snapshots.

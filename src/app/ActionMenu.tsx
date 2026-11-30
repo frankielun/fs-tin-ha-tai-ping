@@ -3,8 +3,10 @@ import type { Action, PublicGameSnapshot } from "../engine/index";
 import { projectActionMenu } from "./action-menu";
 import { t } from "./tokens";
 
-export function ActionMenu({ snapshot, onChoose, onFire }: {
+export function ActionMenu({ snapshot, heading, onChoose, onFire }: {
   snapshot: PublicGameSnapshot;
+  /** Optional turn label used by pass-and-play to name the acting player. */
+  heading?: string | undefined;
   onChoose: (action: Action) => void;
   onFire: () => void;
 }) {
@@ -12,7 +14,7 @@ export function ActionMenu({ snapshot, onChoose, onFire }: {
 
   return (
     <View testID="action-menu" style={styles.root}>
-      <Text style={styles.title}>你贏咗呢鋪！揀一項行動</Text>
+      <Text style={styles.title}>{heading ?? "你贏咗呢鋪！揀一項行動"}</Text>
       <View style={styles.actions}>
         {menu.items.map(({ action, label }) => (
           <Pressable
