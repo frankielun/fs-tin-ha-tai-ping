@@ -18,17 +18,17 @@ interface AimScreenProps {
 
 function AimScreen({ weapon, target, onFire }: AimScreenProps) {
   const sweep = useRef(new Animated.Value(-SWEEP_EXTENT)).current;
-  const position = useRef({ x: -SWEEP_EXTENT, y: -SWEEP_EXTENT });
+  const startedAt = useRef(0);
   const fired = useRef(false);
   const [disabled, setDisabled] = useState(false);
   const tuning = getFireTuning(isFireWeapon(weapon.kind) ? weapon.kind : "cannon", normalizedTargetDistance(target.kind));
+  const duration = 1000 / tuning.crosshairSpeed;
 
   useEffect(() => {
-    const listenerId = sweep.addListener(({ value }) => {
-      position.current.x = value;
-      position.current.y = value;
-    });
-    const duration = 1000 / tuning.crosshairSpeed;
+    // No JS listener on this native-driven loop: per-frame listener events on
+    // Android flood the JS thread (alongside the R3F loop) and cost frames.
+    // The crosshair position at fire time is reconstructed from elapsed time.
+    startedAt.current = Date.now();
     const animation = Animated.loop(Animated.sequence([
       Animated.timing(sweep, { toValue: SWEEP_EXTENT, duration, useNativeDriver: true }),
       Animated.timing(sweep, { toValue: -SWEEP_EXTENT, duration, useNativeDriver: true }),
@@ -36,16 +36,20 @@ function AimScreen({ weapon, target, onFire }: AimScreenProps) {
     animation.start();
     return () => {
       animation.stop();
-      sweep.removeListener(listenerId);
     };
-  }, [sweep, tuning.crosshairSpeed]);
+  }, [sweep, duration]);
 
   const fire = () => {
     if (fired.current) return;
     fired.current = true;
     sweep.stopAnimation();
     setDisabled(true);
-    onFire(getHitQuality(position.current, tuning));
+    // Reconstruct the triangle-wave sweep position from elapsed time (2 phases).
+    const elapsed = ((Date.now() - startedAt.current) % (2 * duration)) / duration;
+    const position = elapsed <= 1
+      ? -SWEEP_EXTENT + 2 * SWEEP_EXTENT * elapsed
+      : SWEEP_EXTENT - 2 * SWEEP_EXTENT * (elapsed - 1);
+    onFire(getHitQuality({ x: position, y: position }, tuning));
   };
 
   return (
@@ -111,7 +115,7 @@ export function FireController({ snapshot, onResolve, onCancel }: {
             testID={weapon === null ? `weapon-${option.id}` : `target-${option.id}`}
             accessibilityRole="button"
             accessibilityLabel={`${weapon === null ? "選擇武器" : "選擇目標"}${option.label}`}
-            onPress={() => weapon === null ? setWeapon(option) : setTarget(option)}
+            onPress={() => (weapon === null ? setWeapon(option) : setTarget(option))}
             style={({ pressed }) => [styles.option, pressed && styles.pressed]}
           >
             <Text style={styles.optionText}>{option.label}</Text>
